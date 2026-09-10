@@ -2,12 +2,16 @@
 
 **Lean 4 as a systems-programming and verified-interface language.**
 
-Eight project repositories form one ecosystem: Bazel-native Lean build
+The repositories combine Bazel-native Lean build
 tooling, Protocol Buffers code generation, a pure-Lean gRPC runtime over
 HTTP/2, refinement-typed protobuf validation, compile-time dependency
 injection with environment-backed configuration, checked PostgreSQL DDL/query
 code generation, a PostgreSQL client, TLS 1.3 over HACL\* verified
 cryptographic primitives, and an integrated example service.
+
+The [service application library catalog](../docs/library-components.md)
+describes lifecycle, observability, HTTP, identity, resilience, outbox, process,
+TLS, and object-storage components and their operating boundaries.
 
 **Start with [`lean-acme-widgets`](https://github.com/pb64-lean/lean-acme-widgets)** —
 the example service that integrates the ecosystem. **The defining

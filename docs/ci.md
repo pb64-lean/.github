@@ -22,8 +22,8 @@
 
 ## Security model (public repos + self-hosted runners)
 
-The runner machines also host private services, so fork-supplied code must
-never execute on them. Layers:
+Self-hosted runners are trusted infrastructure. Untrusted fork-supplied code
+must never execute on them. Layers:
 
 1. **Trigger discipline**: every job with a `self-hosted` label triggers only
    on `push` to `main`, `schedule`, or `workflow_dispatch`. `pull_request`
