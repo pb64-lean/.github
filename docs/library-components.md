@@ -24,6 +24,7 @@ Lean 4 libraries for network protocols, persistence, and service runtime support
 | Library | Purpose |
 | --- | --- |
 | [lentil](https://github.com/pb64-lean/lentil) | Compile-time dependency injection, environment configuration, and managed resource and task lifecycles. |
+| [lean-logger](https://github.com/pb64-lean/lean-logger) | Structured application logging with configurable sinks and context. |
 | [otel-lean](https://github.com/pb64-lean/otel-lean) | W3C context propagation, logs, traces, metrics, and Prometheus and OTLP exports. |
 
 ## Composition
@@ -41,6 +42,8 @@ Optional adapters use explicit build targets or separate integration roots.
 Each library's README lists its public targets, dependency pins, sibling
 overrides, and integration-test commands. Configure dependency overrides in the
 consuming root's `MODULE.bazel` and keep its lockfiles consistent with that graph.
+Use pinned public archives for independent checkouts and local path overrides
+when developing against sibling source trees.
 
 [lean-acme-widgets](https://github.com/pb64-lean/lean-acme-widgets) demonstrates
 service composition with gRPC, validation, PostgreSQL, TLS, and Lentil.

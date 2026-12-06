@@ -12,7 +12,8 @@ Repositories call shared workflows for builds, integration tests, and source sca
 
 Run self-hosted workflows only for trusted pushes to `main`, schedules, and
 manual dispatches. Use GitHub-hosted runners for pull request checks. Both
-self-hosted workflows reject `pull_request` and `pull_request_target` events.
+self-hosted workflows skip their jobs before runner assignment for
+`pull_request` and `pull_request_target` events.
 
 ## Calling a workflow
 
@@ -39,10 +40,12 @@ subcommand. Integration jobs require a `run` input containing shell commands;
 the workflow executes them in the repository checkout with `bash -euo pipefail`.
 Both workflows accept `runner_labels` as a JSON array and `timeout_minutes`.
 
-Set `siblings` to the space-separated repository names required by local path
-overrides. The [checkout action](../actions/checkout-siblings/action.yml) clones
-each sibling's `main` branch beside the caller at
-`$GITHUB_WORKSPACE/<owner>/<repo>`.
+Set `siblings` to the space-separated repository names required by
+`local_path_override` entries in the workspace under test. The
+[checkout action](../actions/checkout-siblings/action.yml) clones each sibling's
+`main` branch beside the caller at `$GITHUB_WORKSPACE/<owner>/<repo>`. For a
+workspace whose external dependencies all use public `archive_override` pins,
+omit `siblings`. Bazel fetches those pinned archives directly.
 
 ## Runner requirements
 
@@ -62,10 +65,18 @@ the `lean-acme-widgets` Compose project after each run.
 ## Reports and troubleshooting
 
 Failed build and integration jobs upload Bazel test logs as
-`testlogs-<run_id>-<run_attempt>`, retained for seven days. Start with the failed
-step and its test logs. For queued jobs, check runner availability and labels.
-For resource failures, check disk space, memory, and the repository's build
-prerequisites.
+`bazel-testlogs-<run_id>-<run_attempt>` and
+`integration-testlogs-<run_id>-<run_attempt>`, respectively. GitHub retains them
+for seven days. Start with the failed step and its test logs. For resource
+failures, check disk space, memory, and the repository's build prerequisites.
+
+- For a missing run after unarchiving, use `gh workflow list --all` to check
+  workflow state. Re-enable the workflow if GitHub disabled it for inactivity.
+- If a run exists with zero jobs, inspect its check suite and the run's
+  `referenced_workflows` before diagnosing runner assignment.
+- If jobs are queued without a runner, check that an online runner has every
+  requested label and that its organization runner group grants the caller
+  repository access, including access for public repositories.
 
 The assurance scan fails on detected `sorry` tokens in Lean sources. It also
 lists theorem declarations, axioms, unsafe declarations, FFI bindings, partial

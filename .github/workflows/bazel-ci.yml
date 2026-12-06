@@ -37,15 +37,10 @@ permissions:
 
 jobs:
   bazel:
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
     runs-on: ${{ fromJSON(inputs.runner_labels) }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
-      - name: Refuse pull_request events
-        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
-        run: |
-          echo "::error::self-hosted jobs must never run on pull_request events"
-          exit 1
-
       - name: Check out ${{ github.repository }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -115,7 +110,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: testlogs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: bazel-testlogs-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/testlogs
           if-no-files-found: ignore
           retention-days: 7

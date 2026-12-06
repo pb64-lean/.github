@@ -3,12 +3,12 @@
 Lean 4 libraries and build tools for networked services: HTTP, gRPC, WebSockets,
 TLS, PostgreSQL, validation, observability, and application lifecycle management.
 
-- [Library catalog](../docs/library-components.md): libraries by function.
+- [Library catalog](https://github.com/pb64-lean/.github/blob/main/docs/library-components.md)
 - [lean-acme-widgets](https://github.com/pb64-lean/lean-acme-widgets): an example
   service with gRPC, validated requests, authorization, PostgreSQL, and TLS.
 - [rules_lean](https://github.com/pb64-lean/rules_lean): Bazel build rules,
   toolchain configuration, native linking, tests, and language-server support.
-- [CI guide](../docs/ci.md): shared workflows and runner requirements.
+- [CI guide](https://github.com/pb64-lean/.github/blob/main/docs/ci.md)
 
 ## Development
 

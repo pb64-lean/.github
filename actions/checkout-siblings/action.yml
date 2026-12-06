@@ -20,10 +20,21 @@ runs:
         SIBLINGS: ${{ inputs.siblings }}
       run: |
         set -euo pipefail
-        owner_dir="$GITHUB_WORKSPACE/${GITHUB_REPOSITORY%/*}"
+        owner_dir="${GITHUB_WORKSPACE:?}/${GITHUB_REPOSITORY%/*}"
+        caller_repo="${GITHUB_REPOSITORY##*/}"
+        read -r -a sibling_repos <<< "${SIBLINGS//$'\n'/ }"
+        shopt -s nocasematch
+        for sib in "${sibling_repos[@]}"; do
+          case "$sib" in
+            .|..|"$caller_repo"|*[!a-zA-Z0-9_.-]*)
+              printf 'Invalid sibling repository name: %q\n' "$sib" >&2
+              exit 1
+              ;;
+          esac
+        done
         mkdir -p "$owner_dir"
-        for sib in $SIBLINGS; do
-          rm -rf "$owner_dir/$sib"
+        for sib in "${sibling_repos[@]}"; do
+          rm -rf -- "${owner_dir:?}/${sib:?}"
           git clone --quiet --depth 1 --branch main \
             "https://github.com/pb64-lean/$sib" "$owner_dir/$sib"
           git -C "$owner_dir/$sib" log -1 --format="sibling $sib @ %h %s"
