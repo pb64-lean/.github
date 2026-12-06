@@ -26,6 +26,9 @@ on:
         type: number
         default: 90
 
+permissions:
+  contents: read
+
 jobs:
   integration:
     runs-on: ${{ fromJSON(inputs.runner_labels) }}
@@ -38,11 +41,13 @@ jobs:
           exit 1
 
       - name: Check out ${{ github.repository }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           path: ${{ github.repository }}
+          persist-credentials: false
 
       - name: Check out siblings
+        if: inputs.siblings != ''
         uses: pb64-lean/.github/actions/checkout-siblings@main
         with:
           siblings: ${{ inputs.siblings }}
@@ -89,7 +94,7 @@ jobs:
 
       - name: Upload testlogs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: testlogs-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/testlogs
