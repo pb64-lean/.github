@@ -68,9 +68,10 @@ jobs:
         run: |
           # A timeout-killed job skips the scripts' EXIT traps; orphaned
           # containers would hold the fixed ports and poison later runs.
-          docker ps -q --filter name=pg-lean-live- | xargs -r docker rm -f || true
+          # Use -v so anonymous Postgres PGDATA volumes are removed too.
+          docker ps -aq --filter name=pg-lean-live- | xargs -r docker rm -fv || true
           docker ps -aq --filter label=com.docker.compose.project=lean-acme-widgets \
-            | xargs -r docker rm -f || true
+            | xargs -r docker rm -fv || true
           docker volume ls -q --filter label=com.docker.compose.project=lean-acme-widgets \
             | xargs -r docker volume rm -f || true
           docker network ls -q --filter label=com.docker.compose.project=lean-acme-widgets \
