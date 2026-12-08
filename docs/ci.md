@@ -49,10 +49,12 @@ omit `siblings`. Bazel fetches those pinned archives directly.
 
 ## Runner requirements
 
-Provide Bash, Git, curl, coreutils, Bazel, and the repository's build
-prerequisites. Integration runners also need Docker and the tools used by the
-integration script. Configure build and toolchain versions from each
-repository's pins.
+Provide Bash, Git, curl, coreutils, Bazel, Nix, and any repository-specific
+build prerequisites. Integration runners also need Docker and the tools used
+by the integration script. Use the caller's Bazel pin. For Lean 4.35.0,
+configure the caller's `lean.nix_toolchain` in `MODULE.bazel` with
+`nix_file = "@rules_lean//nix:toolchain.nix"` and the `nix_file_deps`
+listed in the [rules_lean setup guide](https://github.com/pb64-lean/rules_lean#setup).
 
 Both self-hosted workflows require at least 20 GiB of available disk space.
 Bazel tests use `--jobs=24 --local_resources=memory=40960`. The Bazel workflow
@@ -81,6 +83,8 @@ failures, check disk space, memory, and the repository's build prerequisites.
 The assurance scan fails on detected `sorry` tokens in Lean sources. It also
 lists theorem declarations, axioms, unsafe declarations, FFI bindings, partial
 definitions, C/C++ files, vendored trees, and toolchain and dependency pins.
+The scan uses `jq` to read JSON pins. For each `nix/sources.json` in the
+scanned tree, it lists the nixpkgs revision and the Lean version and revision.
 The default source exclusions are `third_party`, `bazel-*`, `.lake`, and `.git`;
 callers can supply additional patterns with `extra_excludes`.
 The report appears in the job summary and in the `assurance-report` artifact,

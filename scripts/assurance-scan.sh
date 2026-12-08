@@ -164,8 +164,20 @@ else
   emit "bazel:            n/a"
 fi
 
+json_pin() {
+  jq -r "$2 | strings" "./$1" 2>/dev/null || true
+}
+
 while IFS= read -r f; do
-  rev=$(grep -o '"rev"[^,}]*' "$f" | head -1 | tr -d '" ' | cut -d: -f2 || true)
+  rev=$(json_pin "$f" '.nixpkgs.rev')
+  lver=$(json_pin "$f" '.lean.version')
+  lrev=$(json_pin "$f" '.lean.rev')
+  emit "nixpkgs:          ${rev:-unparsed}  ($f)"
+  emit "lean:             ${lver:-unparsed} @ ${lrev:-unparsed}  ($f)"
+done < <(scan_find -type f -path '*/nix/sources.json')
+
+while IFS= read -r f; do
+  rev=$(json_pin "$f" '.rev')
   emit "nixpkgs:          ${rev:-unparsed}  ($f)"
 done < <(scan_find -type f -name 'nixpkgs.json')
 

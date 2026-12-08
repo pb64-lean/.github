@@ -20,9 +20,9 @@ bazel build //...
 bazel test //...
 ```
 
-Use the Bazel version specified by the repository. `MODULE.bazel` configures
-its Lean toolchain and dependencies. The README covers editor setup and
-integration tests.
+Use the Bazel version specified by the repository. For Lean 4.35.0 builds,
+configure the shared `@rules_lean//nix:toolchain.nix` toolchain and dependencies
+in `MODULE.bazel`. The repository README covers editor setup and integration tests.
 
 ## Verification
 

@@ -42,6 +42,8 @@ Optional adapters use explicit build targets or separate integration roots.
 Each library's README lists its public targets, dependency pins, sibling
 overrides, and integration-test commands. Configure dependency overrides in the
 consuming root's `MODULE.bazel` and keep its lockfiles consistent with that graph.
+Register the shared Lean 4.35.0 toolchain from `@rules_lean//nix:toolchain.nix`
+in the same module and use `leanprover/lean4:v4.35.0` in `lean-toolchain`.
 Use pinned public archives for independent checkouts and local path overrides
 when developing against sibling source trees.
 

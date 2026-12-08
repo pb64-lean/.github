@@ -1,8 +1,8 @@
 name: bazel-ci
 
-# Reusable hermetic Bazel engine for the pb64-lean ecosystem. Runs on the
-# self-hosted NixOS runners; callers must therefore trigger only on push to
-# main, schedule, or workflow_dispatch — never pull_request.
+# Callers select the shared @rules_lean//nix:toolchain.nix in MODULE.bazel.
+# This workflow runs on self-hosted NixOS runners. Callers must trigger
+# only on push to main, schedule, or workflow_dispatch.
 
 on:
   workflow_call:
