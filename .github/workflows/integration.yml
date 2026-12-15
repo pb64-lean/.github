@@ -18,6 +18,14 @@ on:
         description: Shell commands executed with bash -euo pipefail in the repo checkout
         type: string
         required: true
+      cleanup_compose:
+        description: Assign a unique COMPOSE_PROJECT_NAME and clean up its labeled resources
+        type: boolean
+        default: false
+      cleanup_labeled:
+        description: Clean up Docker resources created with PB64_DOCKER_CLEANUP_LABEL
+        type: boolean
+        default: false
       runner_labels:
         description: JSON array of runner labels
         type: string
@@ -31,7 +39,7 @@ permissions:
 
 jobs:
   integration:
-    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ fromJSON(inputs.runner_labels) }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
@@ -43,7 +51,7 @@ jobs:
 
       - name: Check out siblings
         if: inputs.siblings != ''
-        uses: pb64-lean/.github/actions/checkout-siblings@main
+        uses: pb64-lean/.github/actions/checkout-siblings@a18031cc1479244a96d04a826c8dbe3731f2f303
         with:
           siblings: ${{ inputs.siblings }}
 
@@ -56,6 +64,23 @@ jobs:
             exit 1
           fi
 
+      - name: Assign Docker labels for this invocation
+        if: inputs.cleanup_compose || inputs.cleanup_labeled
+        id: docker
+        env:
+          CLEANUP_COMPOSE: ${{ inputs.cleanup_compose }}
+        run: |
+          # Matrix jobs and repeated calls can share a run ID and attempt.
+          read -r uuid < /proc/sys/kernel/random/uuid
+          invocation="ci-${GITHUB_RUN_ID}-${uuid:?}"
+          label="pb64.ci.invocation=$invocation"
+          echo "PB64_DOCKER_CLEANUP_LABEL=$label" >> "$GITHUB_ENV"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          if [[ "$CLEANUP_COMPOSE" == true ]]; then
+            echo "COMPOSE_PROJECT_NAME=$invocation" >> "$GITHUB_ENV"
+            echo "project=$invocation" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run integration
         env:
           RUN_SCRIPT: ${{ inputs.run }}
@@ -63,19 +88,27 @@ jobs:
           cd "$GITHUB_WORKSPACE/$GITHUB_REPOSITORY"
           bash -euo pipefail -c "$RUN_SCRIPT"
 
-      - name: Docker cleanup safety net
-        if: always()
+      - name: Clean up this invocation's Docker resources
+        if: always() && (inputs.cleanup_compose || inputs.cleanup_labeled) && steps.docker.outputs.label != ''
+        shell: bash
+        env:
+          LABEL: ${{ steps.docker.outputs.label }}
+          PROJECT: ${{ steps.docker.outputs.project }}
         run: |
-          # A timeout-killed job skips the scripts' EXIT traps; orphaned
-          # containers would hold the fixed ports and poison later runs.
-          # Use -v so anonymous Postgres PGDATA volumes are removed too.
-          docker ps -aq --filter name=pg-lean-live- | xargs -r docker rm -fv || true
-          docker ps -aq --filter label=com.docker.compose.project=lean-acme-widgets \
-            | xargs -r docker rm -fv || true
-          docker volume ls -q --filter label=com.docker.compose.project=lean-acme-widgets \
-            | xargs -r docker volume rm -f || true
-          docker network ls -q --filter label=com.docker.compose.project=lean-acme-widgets \
-            | xargs -r docker network rm 2>/dev/null || true
+          filters=("label=${LABEL:?}")
+          if [[ -n "$PROJECT" ]]; then
+            filters+=("label=com.docker.compose.project=$PROJECT")
+          fi
+          # Remove all containers before their volumes and networks, even for mixed jobs.
+          status=0
+          for filter in "${filters[@]}"; do
+            docker ps -aq --no-trunc --filter "$filter" | xargs -r docker rm -f -- || status=1
+          done
+          for filter in "${filters[@]}"; do
+            docker volume ls -q --filter "$filter" | xargs -r docker volume rm -- || status=1
+            docker network ls -q --no-trunc --filter "$filter" | xargs -r docker network rm -- || status=1
+          done
+          exit "$status"
 
       - name: Collect testlogs
         if: failure()

@@ -10,14 +10,15 @@ Repositories call shared workflows for builds, integration tests, and source sca
 | [integration](../.github/workflows/integration.yml) | Run an integration script | `self-hosted`, `nixos`, `lean-integration` | 90 minutes |
 | [assurance](../.github/workflows/assurance.yml) | Scan Lean sources and report dependency pins | `ubuntu-latest` | 10 minutes |
 
-Run self-hosted workflows only for trusted pushes to `main`, schedules, and
-manual dispatches. Use GitHub-hosted runners for pull request checks. Both
-self-hosted workflows skip their jobs before runner assignment for
-`pull_request` and `pull_request_target` events.
+The self-hosted jobs accept only `push`, `schedule`, and `workflow_dispatch`.
+GitHub skips all other events, including `pull_request` and
+`pull_request_target`, before runner assignment. Callers must restrict pushes
+to trusted refs such as `main` and dispatch only trusted code. Use
+GitHub-hosted runners for pull request checks.
 
 ## Calling a workflow
 
-Add a repository workflow such as:
+For example, a repository can run tests on pushes to `main` and manual dispatches.
 
 ```yaml
 name: ci
@@ -34,10 +35,20 @@ jobs:
       targets: "//..."
 ```
 
+The example follows `main`. Replace `@main` with `@<full commit SHA>` to pin
+the reusable workflow. Assurance checks out its scanner at the
+[commit defining the reusable job](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity)
+(`job.workflow_sha`). The checkout fails if GitHub omits that SHA. Bazel and
+integration pin the sibling checkout action separately by full commit SHA.
+Update both references when adopting changes to that action.
+
 For Bazel jobs, `targets` defaults to `//...`. Use `extra_args` for additional
 test flags and `post_bazel` for a subsequent Bazel command, starting with its
-subcommand. Integration jobs require a `run` input containing shell commands;
-the workflow executes them in the repository checkout with `bash -euo pipefail`.
+subcommand. These inputs are whitespace-separated argument lists. Wildcards
+and quotes pass through literally. Arguments cannot contain whitespace.
+
+Integration jobs require a `run` input containing shell commands. The workflow
+executes them in the repository checkout with `bash -euo pipefail`.
 Both workflows accept `runner_labels` as a JSON array and `timeout_minutes`.
 
 Set `siblings` to the space-separated repository names required by
@@ -60,9 +71,28 @@ Both self-hosted workflows require at least 20 GiB of available disk space.
 Bazel tests use `--jobs=24 --local_resources=memory=40960`. The Bazel workflow
 enables the HTTP cache at `127.0.0.1:9092` when its status probe succeeds.
 
-Integration scripts should clean up their resources on exit. The workflow also
-cleans up `pg-lean-live-*` containers and containers, volumes, and networks for
-the `lean-acme-widgets` Compose project after each run.
+### Integration cleanup
+
+Integration scripts should clean up their own resources on exit. The workflow
+leaves Docker resources alone by default. To run a fallback cleanup step after
+success or failure, set either input under `with`.
+
+- For standalone Docker commands, set `cleanup_labeled: true`. Pass
+  `--label "$PB64_DOCKER_CLEANUP_LABEL"` to each `docker run`,
+  `docker volume create`, and `docker network create` that needs cleanup.
+- For Compose or mixed jobs, set `cleanup_compose: true`. This also exports
+  `PB64_DOCKER_CLEANUP_LABEL` for standalone commands and sets a unique
+  [`COMPOSE_PROJECT_NAME`](https://docs.docker.com/compose/how-tos/project-name/).
+  Let Compose use that name without overriding it in the script or with `-p`.
+
+Each invocation, including each matrix job, gets a unique
+`pb64.ci.invocation=<value>` label. Cleanup removes only containers, volumes,
+and networks with that exact label or, when Compose cleanup is enabled,
+an exact `com.docker.compose.project` match for the assigned project.
+Scripts remain responsible for unlabeled resources, including anonymous
+volumes. The fallback runs even if the integration script crashes, provided
+the runner can still execute the cleanup step. Both options require Linux's
+`/proc/sys/kernel/random/uuid` and `xargs -r` on the runner.
 
 ## Reports and troubleshooting
 
@@ -80,16 +110,23 @@ failures, check disk space, memory, and the repository's build prerequisites.
   requested label and that its organization runner group grants the caller
   repository access, including access for public repositories.
 
-The assurance scan fails on detected `sorry` tokens in Lean sources. It also
-lists theorem declarations, axioms, unsafe declarations, FFI bindings, partial
-definitions, C/C++ files, vendored trees, and toolchain and dependency pins.
-The scan uses `jq` to read JSON pins. For each `nix/sources.json` in the
-scanned tree, it lists the nixpkgs revision and the Lean version and revision.
-The default source exclusions are `third_party`, `bazel-*`, `.lake`, and `.git`;
-callers can supply additional patterns with `extra_excludes`.
+Run `scripts/assurance-scan.sh <tree>` locally with Python 3.8 or later.
+The scanner skips line comments, nested block comments, and literal text.
+It checks expressions in interpolated strings, including `s!` and the
+`dbg_trace` term. The surrounding Lean tokens help distinguish the `admit`
+tactic from identifiers named `admit`. The scanner exits with status 1 for
+`sorry`, the `admit` tactic, or direct uses of `sorryAx`, and status 2 for
+scan errors such as unreadable files.
+
+The report lists theorems, lemmas, axioms, unsafe declarations, FFI bindings,
+partial definitions, C/C++ files, vendored trees, and dependency pins. For
+each `nix/sources.json`, it lists the nixpkgs revision and the Lean version
+and revision. The default source exclusions are `third_party`, `bazel-*`,
+`.lake`, and `.git`. Supply additional directory patterns with `extra_excludes`.
 The report appears in the job summary and in the `assurance-report` artifact,
 retained for 30 days. Review reported source matches in context.
 
 [meta-lint](../.github/workflows/meta-lint.yml) checks this repository's shell
 scripts and workflow YAML with ShellCheck, actionlint, and yamllint on pushes
-to `main` and pull requests.
+to `main` and pull requests. It also runs the scanner regression tests in
+[`scripts/test-assurance-scan.sh`](../scripts/test-assurance-scan.sh).

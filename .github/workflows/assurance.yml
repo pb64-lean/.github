@@ -2,8 +2,8 @@ name: assurance
 
 # Reusable assurance scan: classification of proof holes, axioms, unsafe,
 # FFI surface, handwritten C, vendored trees, plus a toolchain-pins report.
-# Uses grep for Lean sources and jq for JSON pins. The scan reads the caller's
-# files without running its code, so pull requests can use GitHub-hosted runners.
+# Python 3 reads the caller's files without running its code, so pull
+# requests can use GitHub-hosted runners.
 
 on:
   workflow_call:
@@ -31,6 +31,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           repository: pb64-lean/.github
+          # job.workflow_sha identifies this reusable workflow. actionlint
+          # doesn't yet type this field. An invalid ref prevents a fallback to main.
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha || 'missing:job.workflow_sha' }}
           path: ci
           persist-credentials: false
 

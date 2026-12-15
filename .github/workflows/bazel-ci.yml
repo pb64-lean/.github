@@ -37,7 +37,7 @@ permissions:
 
 jobs:
   bazel:
-    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ fromJSON(inputs.runner_labels) }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
@@ -49,7 +49,7 @@ jobs:
 
       - name: Check out siblings
         if: inputs.siblings != ''
-        uses: pb64-lean/.github/actions/checkout-siblings@main
+        uses: pb64-lean/.github/actions/checkout-siblings@a18031cc1479244a96d04a826c8dbe3731f2f303
         with:
           siblings: ${{ inputs.siblings }}
 
@@ -74,26 +74,35 @@ jobs:
           fi
 
       - name: bazel test
+        shell: bash
         env:
           TARGETS: ${{ inputs.targets }}
           EXTRA_ARGS: ${{ inputs.extra_args }}
           CACHE_FLAG: ${{ steps.cache.outputs.flag }}
         run: |
           cd "$GITHUB_WORKSPACE/$GITHUB_REPOSITORY"
-          # shellcheck disable=SC2086
-          bazel --max_idle_secs=1800 test $TARGETS \
-            --test_output=errors --keep_going --color=yes --curses=no \
-            --jobs=24 --local_resources=memory=40960 \
-            $CACHE_FLAG $EXTRA_ARGS
+          set -f
+          read -r -a args <<< "${TARGETS//$'\n'/ }"
+          args+=(--test_output=errors --keep_going --color=yes --curses=no
+                 --jobs=24 --local_resources=memory=40960)
+          if [[ -n "$CACHE_FLAG" ]]; then
+            args+=("$CACHE_FLAG")
+          fi
+          read -r -a flags <<< "${EXTRA_ARGS//$'\n'/ }"
+          bazel --max_idle_secs=1800 test "${args[@]}" "${flags[@]}"
 
       - name: Post bazel step
         if: inputs.post_bazel != ''
+        shell: bash
         env:
           POST_BAZEL: ${{ inputs.post_bazel }}
         run: |
           cd "$GITHUB_WORKSPACE/$GITHUB_REPOSITORY"
-          # shellcheck disable=SC2086
-          bazel --max_idle_secs=1800 $POST_BAZEL
+          set -f
+          read -r -a args <<< "${POST_BAZEL//$'\n'/ }"
+          if ((${#args[@]})); then
+            bazel --max_idle_secs=1800 "${args[@]}"
+          fi
 
       - name: Collect testlogs
         if: failure()
