@@ -60,14 +60,19 @@ omit `siblings`. Bazel fetches those pinned archives directly.
 
 ## Runner requirements
 
-Provide Bash, Git, curl, coreutils, Bazel, Nix, and any repository-specific
-build prerequisites. Integration runners also need Docker and the tools used
+Provide Bash, Git, curl, GNU coreutils, awk, Bazel, Nix, and any repository-specific
+build prerequisites. Artifact names use Linux's `/proc/sys/kernel/random/uuid`.
+Integration runners also need Docker and the tools used
 by the integration script. Use the caller's Bazel pin. For Lean 4.35.0,
 configure the caller's `lean.nix_toolchain` in `MODULE.bazel` with
 `nix_file = "@rules_lean//nix:toolchain.nix"` and the `nix_file_deps`
 listed in the [rules_lean setup guide](https://github.com/pb64-lean/rules_lean#setup).
 
-Both self-hosted workflows require at least 20 GiB of available disk space.
+Both self-hosted workflows require at least 20 GiB (21,474,836,480 bytes)
+free on the workspace filesystem. They stop if `df -B1 --output=avail` fails
+or returns anything other than two newline-terminated lines containing the
+`Avail` header and one decimal byte count.
+
 Bazel tests use `--jobs=24 --local_resources=memory=40960`. The Bazel workflow
 enables the HTTP cache at `127.0.0.1:9092` when its status probe succeeds.
 
@@ -85,20 +90,25 @@ success or failure, set either input under `with`.
   [`COMPOSE_PROJECT_NAME`](https://docs.docker.com/compose/how-tos/project-name/).
   Let Compose use that name without overriding it in the script or with `-p`.
 
-Each invocation, including each matrix job, gets a unique
+With either cleanup option enabled, each invocation gets a unique
 `pb64.ci.invocation=<value>` label. Cleanup removes only containers, volumes,
 and networks with that exact label or, when Compose cleanup is enabled,
 an exact `com.docker.compose.project` match for the assigned project.
 Scripts remain responsible for unlabeled resources, including anonymous
 volumes. The fallback runs even if the integration script crashes, provided
-the runner can still execute the cleanup step. Both options require Linux's
-`/proc/sys/kernel/random/uuid` and `xargs -r` on the runner.
+the runner can still execute the cleanup step. Both options require `xargs -r`
+on the runner.
 
 ## Reports and troubleshooting
 
-Failed build and integration jobs upload Bazel test logs as
-`bazel-testlogs-<run_id>-<run_attempt>` and
-`integration-testlogs-<run_id>-<run_attempt>`, respectively. GitHub retains them
+Each upload gets a fresh UUID so repeated calls and matrix jobs can share a
+workflow run. All three workflows accept an optional `artifact_suffix` label
+before the UUID. Characters outside `A-Z`, `a-z`, `0-9`, `_`, and `-` become
+hyphens.
+
+When Bazel test logs are available, failed build and integration jobs upload them as
+`bazel-testlogs-<run_id>-<run_attempt>-<uuid>` and
+`integration-testlogs-<run_id>-<run_attempt>-<uuid>` by default. GitHub retains them
 for seven days. Start with the failed step and its test logs. For resource
 failures, check disk space, memory, and the repository's build prerequisites.
 
@@ -110,23 +120,49 @@ failures, check disk space, memory, and the repository's build prerequisites.
   requested label and that its organization runner group grants the caller
   repository access, including access for public repositories.
 
+## Assurance scan
+
 Run `scripts/assurance-scan.sh <tree>` locally with Python 3.8 or later.
-The scanner skips line comments, nested block comments, and literal text.
-It checks expressions in interpolated strings, including `s!` and the
-`dbg_trace` term. The surrounding Lean tokens help distinguish the `admit`
-tactic from identifiers named `admit`. The scanner exits with status 1 for
-`sorry`, the `admit` tactic, or direct uses of `sorryAx`, and status 2 for
-scan errors such as unreadable files.
+This lightweight lexical pre-screen skips comments and literal text. It
+checks interpolations in `s!"{x}"` and in parenthesized terms such as
+`by exact (let x := 1; dbg_trace "{x}"; x)` when the command and opening
+parenthesis share a line. The tactic in
+`by dbg_trace "{sorry}"; trivial` prints the braces and their contents literally.
+
+The scanner exits with status 0 for a clean scan, 1 for detected `sorry`,
+tactic `admit`, or direct `sorryAx` references, and 2 for scan errors such
+as unreadable files.
+
+The scan cannot reliably handle nested term and tactic branches, references
+to a bound `admit` inside interpolations, `dbg_trace` in unparenthesized term
+arguments inside proofs, or operator-prefixed proof terms inside interpolations
+(such as `!by` or `..by`). In these proofs, it can mistake a later `dbg_trace`
+tactic for a term and scan literal braces as interpolations.
+
+Other limitations include shadowed interpolators, multi-token unparenthesized
+`throwErrorAt` references, custom tactic macros, and collisions between
+import-scoped symbolic notation and keywords. The scan can also miss holes
+introduced by tactics such as `stop`.
+
+Lean's kernel checks elaborated declarations. For proof-hole enforcement,
+use `lean_assurance_test` from `rules_lean` with `policy_mode = "exact"`.
+It rejects audited declarations that depend directly or indirectly on `sorryAx`.
 
 The report lists theorems, lemmas, axioms, unsafe declarations, FFI bindings,
 partial definitions, C/C++ files, vendored trees, and dependency pins. For
 each `nix/sources.json`, it lists the nixpkgs revision and the Lean version
 and revision. The default source exclusions are `third_party`, `bazel-*`,
-`.lake`, and `.git`. Supply additional directory patterns with `extra_excludes`.
-The report appears in the job summary and in the `assurance-report` artifact,
-retained for 30 days. Review reported source matches in context.
+`.lake`, and `.git`. Supply additional directory patterns with `--excludes`
+locally or `extra_excludes` in the workflow.
+
+For both clean scans and detected holes, the scanner writes
+`assurance-report.md` in the working directory. The workflow appends the
+report to the job summary and uploads it as `assurance-report-<uuid>` by
+default. GitHub retains it for 30 days.
+Review reported source matches in context.
 
 [meta-lint](../.github/workflows/meta-lint.yml) checks this repository's shell
 scripts and workflow YAML with ShellCheck, actionlint, and yamllint on pushes
-to `main` and pull requests. It also runs the scanner regression tests in
-[`scripts/test-assurance-scan.sh`](../scripts/test-assurance-scan.sh).
+to `main` and pull requests. It also runs the
+[scanner tests](../scripts/test-assurance-scan.sh) and
+[disk guard tests](../scripts/test-disk-guard.sh).

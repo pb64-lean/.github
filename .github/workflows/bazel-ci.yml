@@ -31,6 +31,10 @@ on:
         description: Job timeout (default covers a cold nix Lean bootstrap)
         type: number
         default: 240
+      artifact_suffix:
+        description: Optional label before the unique artifact ID
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -54,11 +58,28 @@ jobs:
           siblings: ${{ inputs.siblings }}
 
       - name: Disk guard
+        shell: bash
         run: |
-          avail_gib=$(df --output=avail -BG "$GITHUB_WORKSPACE" | tail -1 | tr -dc '0-9')
-          echo "free disk: ${avail_gib} GiB"
-          if [ "$avail_gib" -lt 20 ]; then
-            echo "::error::only ${avail_gib} GiB free on the runner; refusing to build"
+          export LC_ALL=C
+          set -o pipefail
+          # Append a blank third line to distinguish a missing final newline.
+          if ! avail=$({ df -B1 --output=avail "$GITHUB_WORKSPACE" && echo; } | awk '
+            NR == 1 && /^[[:blank:]]*Avail$/ { header = 1 }
+            NR == 2 && /^[[:blank:]]*[0-9]+$/ { bytes = $1 }
+            END {
+              if (NR != 3 || $0 != "" || !header || !length(bytes)) exit 1
+              sub(/^0+/, "", bytes)
+              print length(bytes) ? bytes : "0"
+            }
+          '); then
+            echo "::error::df failed or returned an invalid available byte count"
+            exit 1
+          fi
+          echo "free disk: $avail bytes"
+          # Longer counts already exceed the minimum. Only convert up to 11 digits.
+          minimum=21474836480
+          if (( ${#avail} <= ${#minimum} && avail < minimum )); then
+            echo "::error::less than 20 GiB free on the runner"
             exit 1
           fi
 
@@ -105,8 +126,15 @@ jobs:
           fi
 
       - name: Collect testlogs
+        id: logs
         if: failure()
+        shell: bash
+        env:
+          ARTIFACT_SUFFIX: ${{ inputs.artifact_suffix }}
         run: |
+          read -r uuid < /proc/sys/kernel/random/uuid
+          suffix=${ARTIFACT_SUFFIX//[!a-zA-Z0-9_-]/-}
+          echo "suffix=${suffix:+$suffix-}${uuid:?}" >> "$GITHUB_OUTPUT"
           cd "$GITHUB_WORKSPACE/$GITHUB_REPOSITORY"
           rm -rf "$RUNNER_TEMP/testlogs"
           mkdir -p "$RUNNER_TEMP/testlogs"
@@ -116,10 +144,10 @@ jobs:
           fi
 
       - name: Upload testlogs
-        if: failure()
+        if: failure() && steps.logs.outputs.suffix != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: bazel-testlogs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: bazel-testlogs-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.logs.outputs.suffix }}
           path: ${{ runner.temp }}/testlogs
           if-no-files-found: ignore
           retention-days: 7

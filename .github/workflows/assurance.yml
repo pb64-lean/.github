@@ -12,6 +12,10 @@ on:
         description: Extra directory names/globs to exclude, space-separated
         type: string
         default: ""
+      artifact_suffix:
+        description: Optional label before the unique artifact ID
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -38,15 +42,22 @@ jobs:
           persist-credentials: false
 
       - name: Assurance scan
+        id: scan
+        shell: bash
         env:
           EXTRA_EXCLUDES: ${{ inputs.extra_excludes }}
-        run: ci/scripts/assurance-scan.sh repo --excludes "$EXTRA_EXCLUDES"
+          ARTIFACT_SUFFIX: ${{ inputs.artifact_suffix }}
+        run: |
+          read -r uuid < /proc/sys/kernel/random/uuid
+          suffix=${ARTIFACT_SUFFIX//[!a-zA-Z0-9_-]/-}
+          echo "suffix=${suffix:+$suffix-}${uuid:?}" >> "$GITHUB_OUTPUT"
+          ci/scripts/assurance-scan.sh repo --excludes "$EXTRA_EXCLUDES"
 
       - name: Upload report
-        if: always()
+        if: always() && steps.scan.outputs.suffix != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: assurance-report
+          name: assurance-report-${{ steps.scan.outputs.suffix }}
           path: assurance-report.md
           if-no-files-found: ignore
           retention-days: 30

@@ -31,6 +31,9 @@ jobs:
       - name: Test the assurance scanner
         run: scripts/test-assurance-scan.sh
 
+      - name: Test the disk guards
+        run: scripts/test-disk-guard.sh
+
       - name: actionlint
         run: |
           curl -fsSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
